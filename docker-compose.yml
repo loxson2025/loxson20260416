@@ -1,0 +1,120 @@
+version: '3.8'
+
+services:
+  # 数据库服务
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2016-latest
+    container_name: oa-sqlserver
+    environment:
+      SA_PASSWORD: "YourStrong!Passw0rd"
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Express"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    restart: always
+
+  # Redis服务
+  redis:
+    image: redis:7-alpine
+    container_name: oa-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: always
+
+  # MinIO服务
+  minio:
+    image: minio/minio:latest
+    container_name: oa-minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    command: server --console-address ":9001" /data
+    restart: always
+
+  # RabbitMQ服务
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: oa-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: always
+
+  # API网关
+  gateway:
+    image: oa-gateway:latest
+    container_name: oa-gateway
+    build:
+      context: ./backend/gateway
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev
+      - SERVER_PORT=8080
+      - SPRING_CLOUD_CONFIG_URI=http://config:8888
+    depends_on:
+      - config
+    restart: always
+
+  # 配置中心
+  config:
+    image: oa-config:latest
+    container_name: oa-config
+    build:
+      context: ./backend/config
+      dockerfile: Dockerfile
+    ports:
+      - "8888:8888"
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev
+      - SERVER_PORT=8888
+    restart: always
+
+  # 认证服务
+  auth-service:
+    image: oa-auth-service:latest
+    container_name: oa-auth-service
+    build:
+      context: ./backend/auth-service
+      dockerfile: Dockerfile
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev
+      - SERVER_PORT=8081
+      - SPRING_CLOUD_CONFIG_URI=http://config:8888
+    depends_on:
+      - config
+      - postgres
+      - redis
+    restart: always
+
+  # 前端服务
+  frontend:
+    image: oa-frontend:latest
+    container_name: oa-frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:80"
+    restart: always
+
+volumes:
+  sqlserver_data:
+  redis_data:
+  minio_data:
+  rabbitmq_data:
